@@ -20,6 +20,8 @@ if "challenge" not in st.session_state:
     st.session_state.challenge = ""
 if "feedback" not in st.session_state:
     st.session_state.feedback = ""
+if "hint" not in st.session_state:
+    st.session_state.hint = ""
 
 def generate_challenge(category, difficulty, target_module):
     prompt = f"""
@@ -43,8 +45,9 @@ def generate_challenge(category, difficulty, target_module):
         max_tokens=500
     )
     st.session_state.challenge = response.choices[0].message.content
-    # Reset feedback when a new challenge is generated
+    # Reset feedback and hints when a new challenge is generated
     st.session_state.feedback = ""
+    st.session_state.hint = ""
 
 def generate_challenge_from_chat(user_concern):
     prompt = f"""
@@ -68,8 +71,33 @@ def generate_challenge_from_chat(user_concern):
         max_tokens=500
     )
     st.session_state.challenge = response.choices[0].message.content
-    # Reset feedback when a new challenge is generated
+    # Reset feedback and hints when a new challenge is generated
     st.session_state.feedback = ""
+    st.session_state.hint = ""
+
+def generate_hint(user_code):
+    prompt = f"""
+    You are a supportive Python programming mentor.
+    The user is currently stuck on this challenge:
+    {st.session_state.challenge}
+    
+    Here is their current code attempt:
+    ```python
+    {user_code}
+    ```
+    
+    Analyze their progress. Give them a subtle, intelligent hint or nudge toward the solution.
+    Do NOT provide the complete working code solution. Focus on guidance (e.g., suggesting a built-in method, pointing out a potential syntax trap, or correcting their algorithmic logic).
+    Keep it concise.
+    """
+    
+    response = client.chat.completions.create(
+        model="llama-3.3-70b-versatile",
+        messages=[{"role": "user", "content": prompt}],
+        temperature=0.6,
+        max_tokens=300
+    )
+    st.session_state.hint = response.choices[0].message.content
 
 def evaluate_code(user_code):
     prompt = f"""
@@ -107,7 +135,6 @@ col1, col2 = st.columns([1, 2])
 with col1:
     st.header("1. Setup Challenge")
     
-    # Keep old code accessible while introducing the new chat style
     setup_mode = st.radio("Setup Method", ["Chat Agent", "Manual Hardcoding"])
     
     if setup_mode == "Manual Hardcoding":
@@ -144,7 +171,6 @@ with col2:
     st.header("2. Write & Evaluate")
     
     st.markdown("##### Write your Python code below:")
-    # Interactive robust Python code editor configuration
     user_code = st_ace(
         placeholder="# Write your solution here...\n# Hint: Think about readability and vectorization.",
         language="python",
@@ -153,17 +179,36 @@ with col2:
         font_size=14,
         tab_size=4,
         height=400,
+        auto_update=True, # Added this to fix the syncing issue
         key="python_fluency_editor"
     )
     
-    if st.button("Submit for Code Review", type="primary"):
-        if not st.session_state.challenge:
-            st.error("Please generate a challenge first!")
-        elif not user_code or user_code.strip() == "":
-            st.warning("Please write some code before submitting.")
-        else:
-            with st.spinner("Reviewing your code..."):
-                evaluate_code(user_code)
+    # Action layout buttons side by side
+    btn_col1, btn_col2, _ = st.columns([1, 1, 2])
+    
+    with btn_col1:
+        if st.button("Submit for Review", type="primary", use_container_width=True):
+            if not st.session_state.challenge:
+                st.error("Please generate a challenge first!")
+            elif not user_code or user_code.strip() == "":
+                st.warning("Please write some code before submitting.")
+            else:
+                with st.spinner("Reviewing your code..."):
+                    evaluate_code(user_code)
+                    
+    with btn_col2:
+        if st.button("Get a Hint 🤔", use_container_width=True):
+            if not st.session_state.challenge:
+                st.error("Please generate a challenge first!")
+            elif not user_code or user_code.strip() == "":
+                st.warning("Please write some code before asking for a hint so I know where you are stuck.")
+            else:
+                with st.spinner("Analyzing your workspace for a hint..."):
+                    generate_hint(user_code)
+                    
+    if st.session_state.hint:
+        st.markdown("### Workspace Hint:")
+        st.warning(st.session_state.hint)
                 
     if st.session_state.feedback:
         st.markdown("### Senior Dev Feedback:")
