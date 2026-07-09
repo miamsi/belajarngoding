@@ -27,6 +27,8 @@ if "run_output" not in st.session_state:
     st.session_state.run_output = None
 if "run_error" not in st.session_state:
     st.session_state.run_error = None
+if "error_explanation" not in st.session_state:
+    st.session_state.error_explanation = ""
 
 def execute_user_code(code_string):
     """Executes the user code and captures the terminal output."""
@@ -41,6 +43,28 @@ def execute_user_code(code_string):
         return redirected_output.getvalue(), error_msg
     finally:
         sys.stdout = old_stdout
+
+def explain_error(user_code, error_traceback):
+    prompt = f"""
+    You are a helpful Python mentor. The user encountered the following runtime error:
+    
+    {error_traceback}
+    
+    Here is their code:
+    ```python
+    {user_code}
+    ```
+    
+    Please explain exactly what went wrong in plain English, and show the correct way to write it. Keep it concise and educational.
+    """
+    
+    response = client.chat.completions.create(
+        model="llama-3.3-70b-versatile",
+        messages=[{"role": "user", "content": prompt}],
+        temperature=0.4,
+        max_tokens=500
+    )
+    st.session_state.error_explanation = response.choices[0].message.content
 
 def generate_challenge(category, difficulty, target_module):
     prompt = f"""
@@ -68,6 +92,7 @@ def generate_challenge(category, difficulty, target_module):
     st.session_state.hint = ""
     st.session_state.run_output = None
     st.session_state.run_error = None
+    st.session_state.error_explanation = ""
 
 def generate_challenge_from_chat(user_concern):
     prompt = f"""
@@ -95,6 +120,7 @@ def generate_challenge_from_chat(user_concern):
     st.session_state.hint = ""
     st.session_state.run_output = None
     st.session_state.run_error = None
+    st.session_state.error_explanation = ""
 
 def generate_hint(user_code):
     prompt = f"""
@@ -188,10 +214,8 @@ with st.sidebar:
 
 # --- MAIN WORKSPACE ---
 if not st.session_state.challenge:
-    # Empty state UX
     st.info("👈 **Welcome!** Please generate a challenge from the sidebar menu to open your workspace.")
 else:
-    # Challenge description inside an expander so it can be minimized
     with st.expander("📖 **Current Challenge Details**", expanded=True):
         st.info(st.session_state.challenge)
 
@@ -208,7 +232,6 @@ else:
         key="python_fluency_editor"
     )
     
-    # Action buttons arranged in a clean horizontal toolbar
     btn_col1, btn_col2, btn_col3 = st.columns([1, 1, 1])
     
     with btn_col1:
@@ -216,7 +239,14 @@ else:
             if not user_code or user_code.strip() == "":
                 st.toast("Please write some code before running.", icon="⚠️")
             else:
+                st.session_state.error_explanation = "" # Clear previous explanation
                 st.session_state.run_output, st.session_state.run_error = execute_user_code(user_code)
+                
+                # Automatically trigger explanation if an error occurred
+                if st.session_state.run_error:
+                    with st.spinner("Analyzing error..."):
+                        explain_error(user_code, st.session_state.run_error)
+                
                 st.toast("Code executed.", icon="✅")
 
     with btn_col2:
@@ -238,7 +268,6 @@ else:
 
     st.markdown("---")
     
-    # Tabbed Interface for clean output management
     tab1, tab2, tab3 = st.tabs(["🖥️ Terminal Output", "💡 Hint", "🤖 Senior Dev Review"])
     
     with tab1:
@@ -250,6 +279,11 @@ else:
             if st.session_state.run_error:
                 st.error("Runtime Error Encountered:")
                 st.code(st.session_state.run_error, language="python")
+                
+                # Display the automated error explanation right below the traceback
+                if st.session_state.error_explanation:
+                    st.markdown("#### 🛠️ What went wrong:")
+                    st.info(st.session_state.error_explanation)
                 
     with tab2:
         if st.session_state.hint:
