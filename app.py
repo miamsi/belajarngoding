@@ -1,6 +1,9 @@
 # version 1
 import streamlit as st
 import os
+import sys
+import io
+import traceback
 from groq import Groq
 from streamlit_ace import st_ace
 
@@ -22,6 +25,27 @@ if "feedback" not in st.session_state:
     st.session_state.feedback = ""
 if "hint" not in st.session_state:
     st.session_state.hint = ""
+if "run_output" not in st.session_state:
+    st.session_state.run_output = None
+if "run_error" not in st.session_state:
+    st.session_state.run_error = None
+
+def execute_user_code(code_string):
+    """Executes the user code and captures the terminal output."""
+    old_stdout = sys.stdout
+    redirected_output = sys.stdout = io.StringIO()
+    try:
+        # Execute the code in an isolated dictionary to prevent messing with Streamlit's global state
+        exec(code_string, {})
+        output = redirected_output.getvalue()
+        return output, None
+    except Exception as e:
+        # Capture the error traceback if the code breaks
+        error_msg = traceback.format_exc()
+        return redirected_output.getvalue(), error_msg
+    finally:
+        # Always restore the standard output back to normal
+        sys.stdout = old_stdout
 
 def generate_challenge(category, difficulty, target_module):
     prompt = f"""
@@ -45,9 +69,11 @@ def generate_challenge(category, difficulty, target_module):
         max_tokens=500
     )
     st.session_state.challenge = response.choices[0].message.content
-    # Reset feedback and hints when a new challenge is generated
+    # Reset states when a new challenge is generated
     st.session_state.feedback = ""
     st.session_state.hint = ""
+    st.session_state.run_output = None
+    st.session_state.run_error = None
 
 def generate_challenge_from_chat(user_concern):
     prompt = f"""
@@ -71,9 +97,11 @@ def generate_challenge_from_chat(user_concern):
         max_tokens=500
     )
     st.session_state.challenge = response.choices[0].message.content
-    # Reset feedback and hints when a new challenge is generated
+    # Reset states when a new challenge is generated
     st.session_state.feedback = ""
     st.session_state.hint = ""
+    st.session_state.run_output = None
+    st.session_state.run_error = None
 
 def generate_hint(user_code):
     prompt = f"""
@@ -179,14 +207,21 @@ with col2:
         font_size=14,
         tab_size=4,
         height=400,
-        auto_update=True, # Added this to fix the syncing issue
+        auto_update=True, 
         key="python_fluency_editor"
     )
     
     # Action layout buttons side by side
-    btn_col1, btn_col2, _ = st.columns([1, 1, 2])
+    btn_col1, btn_col2, btn_col3 = st.columns([1, 1, 1])
     
     with btn_col1:
+        if st.button("▶️ Run Code", use_container_width=True):
+            if not user_code or user_code.strip() == "":
+                st.warning("Please write some code before running.")
+            else:
+                st.session_state.run_output, st.session_state.run_error = execute_user_code(user_code)
+
+    with btn_col2:
         if st.button("Submit for Review", type="primary", use_container_width=True):
             if not st.session_state.challenge:
                 st.error("Please generate a challenge first!")
@@ -196,7 +231,7 @@ with col2:
                 with st.spinner("Reviewing your code..."):
                     evaluate_code(user_code)
                     
-    with btn_col2:
+    with btn_col3:
         if st.button("Get a Hint 🤔", use_container_width=True):
             if not st.session_state.challenge:
                 st.error("Please generate a challenge first!")
@@ -206,6 +241,16 @@ with col2:
                 with st.spinner("Analyzing your workspace for a hint..."):
                     generate_hint(user_code)
                     
+    # Display Terminal Output
+    if st.session_state.run_output is not None or st.session_state.run_error is not None:
+        st.markdown("### Terminal Output:")
+        if st.session_state.run_output:
+            st.code(st.session_state.run_output, language="text")
+        if st.session_state.run_error:
+            st.error("Runtime Error:")
+            st.code(st.session_state.run_error, language="python")
+
+    # Display AI Feedback
     if st.session_state.hint:
         st.markdown("### Workspace Hint:")
         st.warning(st.session_state.hint)
