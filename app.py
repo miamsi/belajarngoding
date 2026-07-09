@@ -8,8 +8,6 @@ from groq import Groq
 from streamlit_ace import st_ace
 
 # Ensure your GROQ_API_KEY is set in your environment variables or Streamlit secrets
-# Example: export GROQ_API_KEY="your_api_key_here"
-
 st.set_page_config(page_title="Python Fluency Trainer", page_icon="🐍", layout="wide")
 
 # Initialize Groq client
@@ -35,16 +33,13 @@ def execute_user_code(code_string):
     old_stdout = sys.stdout
     redirected_output = sys.stdout = io.StringIO()
     try:
-        # Execute the code in an isolated dictionary to prevent messing with Streamlit's global state
         exec(code_string, {})
         output = redirected_output.getvalue()
         return output, None
     except Exception as e:
-        # Capture the error traceback if the code breaks
         error_msg = traceback.format_exc()
         return redirected_output.getvalue(), error_msg
     finally:
-        # Always restore the standard output back to normal
         sys.stdout = old_stdout
 
 def generate_challenge(category, difficulty, target_module):
@@ -69,7 +64,6 @@ def generate_challenge(category, difficulty, target_module):
         max_tokens=500
     )
     st.session_state.challenge = response.choices[0].message.content
-    # Reset states when a new challenge is generated
     st.session_state.feedback = ""
     st.session_state.hint = ""
     st.session_state.run_output = None
@@ -97,7 +91,6 @@ def generate_challenge_from_chat(user_concern):
         max_tokens=500
     )
     st.session_state.challenge = response.choices[0].message.content
-    # Reset states when a new challenge is generated
     st.session_state.feedback = ""
     st.session_state.hint = ""
     st.session_state.run_output = None
@@ -154,14 +147,14 @@ def evaluate_code(user_code):
     )
     st.session_state.feedback = response.choices[0].message.content
 
-# UI Layout
+# --- UI LAYOUT ---
 st.title("🐍 Python Fluency Trainer")
 st.markdown("Bridge the gap between syntax knowledge and real-world execution.")
 
-col1, col2 = st.columns([1, 2])
-
-with col1:
-    st.header("1. Setup Challenge")
+# --- SIDEBAR: CONFIGURATION ---
+with st.sidebar:
+    st.header("⚙️ Challenge Setup")
+    st.markdown("Configure your next exercise here.")
     
     setup_mode = st.radio("Setup Method", ["Chat Agent", "Manual Hardcoding"])
     
@@ -174,31 +167,35 @@ with col1:
             "API Data Fetching"
         ])
         
-        target_module = st.text_input("Target Module / Library (Optional)", placeholder="e.g., pandas.groupby, yfinance, datetime")
+        target_module = st.text_input("Target Module / Library (Optional)", placeholder="e.g., pandas.groupby, yfinance")
         
         difficulty = st.select_slider("Difficulty", options=["Beginner", "Intermediate", "Advanced"])
         
-        if st.button("Generate Challenge", type="primary"):
+        if st.button("Generate Challenge", type="primary", use_container_width=True):
             with st.spinner("Drafting your challenge..."):
                 generate_challenge(category, difficulty, target_module)
+                st.toast("Challenge successfully generated!", icon="🎯")
     else:
-        user_concern = st.text_area("Tell the Agent what you want to practice:", placeholder="e.g., I keep messing up mapping data between tables, or I want to practice building Monte Carlo simulations.")
+        user_concern = st.text_area("Tell the Agent what you want to practice:", placeholder="e.g., I keep messing up mapping data between tables...")
         
-        if st.button("Analyze & Generate Challenge", type="primary"):
+        if st.button("Analyze & Generate", type="primary", use_container_width=True):
             if not user_concern:
                 st.warning("Please type your concern first.")
             else:
                 with st.spinner("Analyzing concern and drafting your challenge..."):
                     generate_challenge_from_chat(user_concern)
-            
-    if st.session_state.challenge:
-        st.markdown("### Your Challenge:")
+                    st.toast("Custom challenge generated!", icon="🤖")
+
+# --- MAIN WORKSPACE ---
+if not st.session_state.challenge:
+    # Empty state UX
+    st.info("👈 **Welcome!** Please generate a challenge from the sidebar menu to open your workspace.")
+else:
+    # Challenge description inside an expander so it can be minimized
+    with st.expander("📖 **Current Challenge Details**", expanded=True):
         st.info(st.session_state.challenge)
 
-with col2:
-    st.header("2. Write & Evaluate")
-    
-    st.markdown("##### Write your Python code below:")
+    st.markdown("##### 💻 Code Editor")
     user_code = st_ace(
         placeholder="# Write your solution here...\n# Hint: Think about readability and vectorization.",
         language="python",
@@ -206,55 +203,62 @@ with col2:
         keybinding="vscode",
         font_size=14,
         tab_size=4,
-        height=400,
+        height=350,
         auto_update=True, 
         key="python_fluency_editor"
     )
     
-    # Action layout buttons side by side
+    # Action buttons arranged in a clean horizontal toolbar
     btn_col1, btn_col2, btn_col3 = st.columns([1, 1, 1])
     
     with btn_col1:
         if st.button("▶️ Run Code", use_container_width=True):
             if not user_code or user_code.strip() == "":
-                st.warning("Please write some code before running.")
+                st.toast("Please write some code before running.", icon="⚠️")
             else:
                 st.session_state.run_output, st.session_state.run_error = execute_user_code(user_code)
+                st.toast("Code executed.", icon="✅")
 
     with btn_col2:
-        if st.button("Submit for Review", type="primary", use_container_width=True):
-            if not st.session_state.challenge:
-                st.error("Please generate a challenge first!")
-            elif not user_code or user_code.strip() == "":
-                st.warning("Please write some code before submitting.")
-            else:
-                with st.spinner("Reviewing your code..."):
-                    evaluate_code(user_code)
-                    
-    with btn_col3:
         if st.button("Get a Hint 🤔", use_container_width=True):
-            if not st.session_state.challenge:
-                st.error("Please generate a challenge first!")
-            elif not user_code or user_code.strip() == "":
-                st.warning("Please write some code before asking for a hint so I know where you are stuck.")
+            if not user_code or user_code.strip() == "":
+                st.toast("Write some code first so I know where you are stuck!", icon="⚠️")
             else:
                 with st.spinner("Analyzing your workspace for a hint..."):
                     generate_hint(user_code)
                     
-    # Display Terminal Output
-    if st.session_state.run_output is not None or st.session_state.run_error is not None:
-        st.markdown("### Terminal Output:")
-        if st.session_state.run_output:
-            st.code(st.session_state.run_output, language="text")
-        if st.session_state.run_error:
-            st.error("Runtime Error:")
-            st.code(st.session_state.run_error, language="python")
+    with btn_col3:
+        if st.button("Submit for Review 🚀", type="primary", use_container_width=True):
+            if not user_code or user_code.strip() == "":
+                st.toast("Please write some code before submitting.", icon="⚠️")
+            else:
+                with st.spinner("Reviewing your code..."):
+                    evaluate_code(user_code)
+                    st.toast("Review complete!", icon="✅")
 
-    # Display AI Feedback
-    if st.session_state.hint:
-        st.markdown("### Workspace Hint:")
-        st.warning(st.session_state.hint)
+    st.markdown("---")
+    
+    # Tabbed Interface for clean output management
+    tab1, tab2, tab3 = st.tabs(["🖥️ Terminal Output", "💡 Hint", "🤖 Senior Dev Review"])
+    
+    with tab1:
+        if st.session_state.run_output is None and st.session_state.run_error is None:
+            st.caption("Hit 'Run Code' to see your terminal output here.")
+        else:
+            if st.session_state.run_output:
+                st.code(st.session_state.run_output, language="text")
+            if st.session_state.run_error:
+                st.error("Runtime Error Encountered:")
+                st.code(st.session_state.run_error, language="python")
                 
-    if st.session_state.feedback:
-        st.markdown("### Senior Dev Feedback:")
-        st.success(st.session_state.feedback)
+    with tab2:
+        if st.session_state.hint:
+            st.warning(st.session_state.hint)
+        else:
+            st.caption("Hit 'Get a Hint' if you need a conceptual nudge.")
+            
+    with tab3:
+        if st.session_state.feedback:
+            st.success(st.session_state.feedback)
+        else:
+            st.caption("Hit 'Submit for Review' to get feedback on your code fluency.")
