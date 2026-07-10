@@ -47,6 +47,7 @@ _defaults = {
     "active_topic_id": None,   # curriculum topic id this challenge is tied to, if any
     "last_score": None,        # last structured score from evaluate_code / diagnostic
     "diagnostic_taken": False,
+    "editor_version": 0,       # bumped whenever code is injected externally (new challenge, loaded session)
 }
 for key, value in _defaults.items():
     if key not in st.session_state:
@@ -85,6 +86,10 @@ def load_session_from_db(session_id):
         st.session_state.error_explanation = ""
         st.session_state.active_topic_id = None
         st.session_state.last_score = None
+        st.session_state.editor_version += 1
+
+def delete_session_from_db(session_id):
+    supabase.table("python_fluency_sessions").delete().eq("id", session_id).execute()
 
 def get_in_progress_sessions():
     response = supabase.table("python_fluency_sessions").select("id, category, difficulty, created_at").eq("status", "in_progress").order("created_at", desc=True).execute()
@@ -243,6 +248,7 @@ def reset_workspace_states():
     st.session_state.run_error = None
     st.session_state.error_explanation = ""
     st.session_state.last_score = None
+    st.session_state.editor_version += 1
 
 def generate_challenge(category, difficulty, target_module):
     prompt = f"""
@@ -516,9 +522,20 @@ with st.sidebar:
     if in_progress:
         session_options = {f"{s['category']} ({s['difficulty']}) - {s['created_at'][:10]}": s['id'] for s in in_progress}
         selected_session_label = st.selectbox("Select a session to resume", options=list(session_options.keys()))
-        if st.button("Load Session", use_container_width=True):
-            load_session_from_db(session_options[selected_session_label])
-            st.rerun()
+        load_col, delete_col = st.columns(2)
+        with load_col:
+            if st.button("Load", use_container_width=True):
+                load_session_from_db(session_options[selected_session_label])
+                st.rerun()
+        with delete_col:
+            if st.button("🗑️ Delete", use_container_width=True):
+                deleted_id = session_options[selected_session_label]
+                delete_session_from_db(deleted_id)
+                if st.session_state.session_id == deleted_id:
+                    reset_workspace_states()
+                    st.session_state.challenge = ""
+                st.toast("Session deleted.", icon="🗑️")
+                st.rerun()
     else:
         st.caption("No active sessions found.")
 
@@ -547,7 +564,7 @@ else:
             tab_size=4,
             height=350,
             auto_update=True,
-            key="python_fluency_editor"
+            key=f"python_fluency_editor_{st.session_state.editor_version}"
         )
 
         st.session_state.current_code = user_code
