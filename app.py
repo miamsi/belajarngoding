@@ -563,7 +563,7 @@ else:
             font_size=14,
             tab_size=4,
             height=350,
-            auto_update=True,
+            auto_update=False,
             key=f"python_fluency_editor_{st.session_state.editor_version}"
         )
 
